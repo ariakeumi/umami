@@ -74,7 +74,7 @@ make build
 
 推送到任意分支后，GitHub Actions 会发布 linux/amd64 和 linux/arm64 镜像到 `ghcr.io/ariakeumi/umami-lite:sha-<完整提交哈希>`。默认分支还会更新 `latest`。
 
-在仓库根目录执行。容器最终阶段为 scratch，包含 Go 二进制和 CA 证书。PG 主机在容器中需要可达。
+在仓库根目录执行。容器最终阶段为 scratch，包含 Go 二进制和 CA 证书。PG 主机在容器中需要可达。SQLite 在大范围统计时可能需要临时文件。镜像已为 UID 65532 创建可写的 /tmp。若启用了只读根文件系统，请另外挂载可写的 /tmp 并预留排序空间，否则可能出现 `unable to open database file (14)` 或磁盘 I/O 错误。
 
 ```sh
 docker build -t umami-lite .

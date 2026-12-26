@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -140,5 +141,43 @@ func TestSQLiteMigration(t *testing.T) {
  where d.data_key='nested.n' and e.event_name='signup' and length(s.public_id)=36 and length(v.public_id)=36 and w.name='Blog'`).Scan(&ok)
 	if err != nil || !ok || !db.integerIDs {
 		t.Fatal(ok, err)
+	}
+}
+
+func TestSQLiteYearOverview(t *testing.T) {
+	db, err := openDatabase(context.Background(), "sqlite:"+filepath.Join(t.TempDir(), "year.db"), "sample-login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	call := clientForTest(t, testApp(t, db).routes())
+	call("/api/auth/login", `{"username":"admin","password":"sample-login"}`, 200)
+	// Enough rows to spill the yearly GROUP BY to disk with the default SQLite cache.
+	_, err = db.Exec(`insert into session(public_id,website_id) values('s',1);
+ insert into visit(public_id) values('v');
+ with recursive dates(n) as (values(0) union all select n+1 from dates where n<364),
+ hits(i) as (values(0) union all select i+1 from hits where i<199)
+ insert into website_event(website_id,session_id,visit_id,event_type,created_at)
+ select 1,1,1,1,strftime('%Y-%m-%dT%H:%M:%fZ','2025-01-01',n||' days',i||' seconds') from dates cross join hits`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "/api/websites/00000000-0000-0000-0000-000000000001/"
+	end := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, days := range []int{90, 365} {
+		query := fmt.Sprintf("?startAt=%d&endAt=%d&unit=day&timezone=UTC", end.AddDate(0, 0, -days).UnixMilli(), end.UnixMilli()-1)
+		var stats struct{ Pageviews int }
+		if err := json.Unmarshal([]byte(call(prefix+"stats"+query, "", 200)), &stats); err != nil || stats.Pageviews != days*200 {
+			t.Fatalf("%d days: got %d views, err %v", days, stats.Pageviews, err)
+		}
+		var trend struct{ Pageviews []struct{ Y int } }
+		if err := json.Unmarshal([]byte(call(prefix+"pageviews"+query, "", 200)), &trend); err != nil || len(trend.Pageviews) != days {
+			t.Fatalf("%d days: got %d points, err %v", days, len(trend.Pageviews), err)
+		}
+		for _, point := range trend.Pageviews {
+			if point.Y != 200 {
+				t.Fatalf("got %d daily views", point.Y)
+			}
+		}
 	}
 }

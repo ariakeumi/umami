@@ -19,7 +19,11 @@ COPY --from=web /app/static/ ./static/
 ARG TARGETOS TARGETARCH
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /umami-lite .
 
+# SQLite spills large GROUP BY sorts to disk.
+RUN mkdir -p /runtime/tmp && chmod 0700 /runtime/tmp
+
 FROM scratch
+COPY --from=build --chown=65532:65532 /runtime/ /
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /umami-lite /umami-lite
 USER 65532:65532
