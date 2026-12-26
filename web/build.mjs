@@ -39,7 +39,6 @@ await build({
   },
   define: {
     ICON_PATHS: JSON.stringify(icons),
-    'process.env.currentVersion': '"lite"',
     'process.env.NODE_ENV': '"production"',
   },
 });

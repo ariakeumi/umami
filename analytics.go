@@ -179,6 +179,9 @@ func (db *database) statement(metric, site string, q url.Values, p period) (stri
 			fields = "e.session_id,e.event_type," + browserSQL("e.browser") + " as browser"
 		}
 	} else if join {
+		if db.integerIDs && metric == "sessions" {
+			fields = "s.public_id as session_id,e.created_at,e.event_type"
+		}
 		fields += "," + browserSQL("s.browser") + " as browser,s.os,s.device,s.language,s.screen,s.country,s.region,s.city"
 		from += " join session s on s.session_id=e.session_id and s.website_id=e.website_id"
 	}
@@ -192,11 +195,19 @@ func (a *app) analytics(w http.ResponseWriter, r *http.Request, user string) {
 		return
 	}
 	var reset *time.Time
-	row := a.db.QueryRowContext(r.Context(), "select reset_at"+owned+" and website_id=$2", user, site)
+	projection := "select reset_at"
+	if a.db.integerIDs {
+		projection += ",site_key"
+	}
+	row := a.db.QueryRowContext(r.Context(), projection+owned+" and website_id=$2", user, site)
 	var err error
 	if a.db.sqlite {
 		var raw *string
-		if err = row.Scan(&raw); err == nil && raw != nil {
+		dest := []any{&raw}
+		if a.db.integerIDs {
+			dest = append(dest, &site)
+		}
+		if err = row.Scan(dest...); err == nil && raw != nil {
 			var t time.Time
 			t, err = time.Parse(time.RFC3339Nano, *raw)
 			reset = &t

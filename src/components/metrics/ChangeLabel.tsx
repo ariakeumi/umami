@@ -1,6 +1,6 @@
 import { Icon, Row, type RowProps, Text } from '@umami/react-zen';
 import type { ReactNode } from 'react';
-import { ArrowRight } from '@/components/icons';
+import { ArrowRight } from 'lucide-react';
 
 const STYLES = {
   positive: {
@@ -28,7 +28,6 @@ export function ChangeLabel({
   size?: 'xs' | 'sm' | 'md' | 'lg';
   title?: string;
   reverseColors?: boolean;
-  showPercentage?: boolean;
   children?: ReactNode;
 } & RowProps) {
   const positive = value >= 0;

@@ -109,10 +109,8 @@ function Summary({ stats }) {
       {metrics.map(([label, value, formatValue]) => (
         <MetricCard
           key={label}
-          bordered={false}
           label={label}
           value={value(stats)}
-          showChange
           reverseColors={label === t('跳出率', 'Bounce rate')}
           change={value(stats) - value(stats.comparison)}
           formatValue={formatValue || formatLongNumber}

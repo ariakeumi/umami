@@ -5,21 +5,22 @@ create table "user" (
 );
 create table app_setting (key text primary key, value text not null);
 create table website (
- website_id text primary key, user_id text references "user", created_by text,
+ site_key integer primary key, website_id text not null unique, user_id text references "user", created_by text,
  name text not null, domain text, team_id text, reset_at text, deleted_at text,
  updated_at text default current_timestamp
 );
 create index website_owner on website(user_id);
 create table session (
- session_id text primary key, website_id text not null references website,
+ session_id integer primary key, public_id text not null unique, website_id integer not null references website(site_key),
  browser text, os text, device text, screen text, language text, country text,
  region text, city text, distinct_id text,
  created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 create index session_site on session(website_id,created_at);
+create table visit (visit_id integer primary key, public_id text not null unique);
 create table website_event (
- event_id text primary key, website_id text not null references website,
- session_id text not null references session, visit_id text not null, event_type integer not null,
+ event_id integer primary key, website_id integer not null references website(site_key),
+ session_id integer not null references session, visit_id integer not null references visit, event_type integer not null,
  url_path text, url_query text, page_title text, hostname text, referrer_domain text,
  referrer_path text, referrer_query text, event_name text, tag text,
  lcp real, inp real, cls real, fcp real, ttfb real,
@@ -30,23 +31,23 @@ create table website_event (
 create index event_site on website_event(website_id,created_at);
 create index event_session on website_event(session_id);
 create table event_data (
- event_data_id text primary key, website_id text not null references website,
- website_event_id text not null references website_event, data_key text not null,
+ event_data_id text primary key, website_id integer not null references website(site_key),
+ website_event_id integer not null references website_event, data_key text not null,
  string_value text, number_value real, date_value text, data_type integer not null
 );
 create index data_event on event_data(website_event_id);
 create table session_data (
- session_data_id text primary key, website_id text not null references website,
- session_id text not null references session, data_key text not null,
+ session_data_id text primary key, website_id integer not null references website(site_key),
+ session_id integer not null references session, data_key text not null,
  string_value text, number_value real, date_value text, data_type integer not null,
  distinct_id text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
  unique(session_id,data_key)
 );
 create index data_site on session_data(website_id,created_at);
 create table session_link (
- website_id text not null references website, session_id text not null references session on delete cascade,
+ website_id integer not null references website(site_key), session_id integer not null references session on delete cascade,
  distinct_id text not null, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
  primary key(session_id,distinct_id)
 );
 create index link_site on session_link(website_id,created_at);
-pragma user_version=1;
+pragma user_version=2;

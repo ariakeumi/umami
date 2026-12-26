@@ -176,7 +176,11 @@ func (a *app) prune(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `select cast(website_id as text),cast(value as integer) from website w join "user" u using(user_id)
+	siteColumn := "website_id"
+	if a.db.integerIDs {
+		siteColumn = "site_key"
+	}
+	rows, err := tx.QueryContext(ctx, `select cast(`+siteColumn+` as text),cast(value as integer) from website w join "user" u using(user_id)
  join app_setting on key='lite.retention.'||cast(website_id as text)
  where value in ('90','180','365') and w.team_id is null and w.deleted_at is null and u.role='admin' and u.deleted_at is null`+a.db.query(" for update of app_setting skip locked", ""))
 	if err != nil {
@@ -208,8 +212,16 @@ func (a *app) prune(ctx context.Context) error {
 			`delete from session_link where website_id=$1 and created_at<$2`,
 			`delete from session as s where website_id=$1 and created_at<$2 and not exists(select 1 from website_event where session_id=s.session_id) and not exists(select 1 from session_data where session_id=s.session_id)`,
 		} {
-			if _, err = tx.ExecContext(ctx, statement, rule.Site, a.db.timestamp(cutoff)); err != nil {
+			result, err := tx.ExecContext(ctx, statement, rule.Site, a.db.timestamp(cutoff))
+			if err != nil {
 				return err
+			}
+			if a.db.integerIDs && strings.HasPrefix(statement, "delete from website_event") {
+				if n, _ := result.RowsAffected(); n > 0 {
+					if _, err = tx.ExecContext(ctx, "delete from visit where visit_id not in (select visit_id from website_event)"); err != nil {
+						return err
+					}
+				}
 			}
 		}
 	}

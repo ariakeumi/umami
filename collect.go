@@ -200,10 +200,18 @@ func (a *app) collect(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	base := p.Website + ip.String() + r.UserAgent() + salt(now)
 	sid := a.derive(base + p.ID)
+	sessionCol := "session_id"
+	if a.db.integerIDs {
+		sessionCol = "public_id"
+		if err = tx.QueryRowContext(ctx, "select site_key from website where website_id=$1", p.Website).Scan(&p.Website); err != nil {
+			fail(w, err)
+			return
+		}
+	}
 	old := a.cached(r.Header.Get("X-Umami-Cache"))
 	// Claim a cached anonymous session only once, even for concurrent identities.
 	if p.ID != "" && old.Session == a.derive(base) {
-		result, e := tx.ExecContext(ctx, `update session set distinct_id=$1 where session_id=$2 and website_id=$3 and (distinct_id is null or distinct_id=$1)`, clip(p.ID, 50), old.Session, p.Website)
+		result, e := tx.ExecContext(ctx, `update session set distinct_id=$1 where `+sessionCol+`=$2 and website_id=$3 and (distinct_id is null or distinct_id=$1)`, clip(p.ID, 50), old.Session, p.Website)
 		if e != nil {
 			fail(w, e)
 			return
@@ -228,24 +236,42 @@ func (a *app) collect(w http.ResponseWriter, r *http.Request) {
 	} else if agent.Mobile {
 		device = "mobile"
 	}
-	_, err = tx.ExecContext(ctx, `insert into session(session_id,website_id,browser,os,device,screen,language,country,region,city,distinct_id)
- values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(session_id) do nothing`,
+	_, err = tx.ExecContext(ctx, `insert into session(`+sessionCol+`,website_id,browser,os,device,screen,language,country,region,city,distinct_id)
+ values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(`+sessionCol+`) do nothing`,
 		sid, p.Website, optional(agent.Name, 20), optional(agent.OS, 20), device, optional(p.Screen, 11), optional(p.Language, 35), optional(country, 2), optional(region, 20), optional(city, 50), optional(p.ID, 50))
 	if err != nil {
 		fail(w, err)
 		return
 	}
+	stored := v
+	if a.db.integerIDs {
+		if err = tx.QueryRowContext(ctx, "select session_id from session where public_id=$1 and website_id=$2", sid, p.Website).Scan(&stored.Session); err != nil {
+			fail(w, err)
+			return
+		}
+	}
 	eventID := ""
 	if in.Type == "identify" {
 		if p.ID != "" {
-			_, err = tx.ExecContext(ctx, `insert into session_link(website_id,session_id,distinct_id) values($1,$2,$3) on conflict do nothing`, p.Website, sid, clip(p.ID, 50))
+			_, err = tx.ExecContext(ctx, `insert into session_link(website_id,session_id,distinct_id) values($1,$2,$3) on conflict do nothing`, p.Website, stored.Session, clip(p.ID, 50))
 		}
 	} else {
-		eventID = uuid.NewString()
-		err = insertEvent(ctx, tx, p, u, v, eventID, in.Type)
+		if a.db.integerIDs {
+			_, err = tx.ExecContext(ctx, "insert into visit(public_id) values($1) on conflict do nothing", v.Visit)
+			if err == nil {
+				err = tx.QueryRowContext(ctx, "select visit_id from visit where public_id=$1", v.Visit).Scan(&stored.Visit)
+			}
+			if err != nil {
+				fail(w, err)
+				return
+			}
+		} else {
+			eventID = uuid.NewString()
+		}
+		err = insertEvent(ctx, tx, p, u, stored, &eventID, in.Type)
 	}
 	if err == nil {
-		err = saveProperties(ctx, tx, p, sid, eventID, properties)
+		err = saveProperties(ctx, tx, p, stored.Session, eventID, properties)
 	}
 	if err == nil {
 		err = tx.Commit()
@@ -264,7 +290,7 @@ func domain(host string) string {
 	}
 	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
 }
-func insertEvent(ctx context.Context, tx *sql.Tx, p payload, u *url.URL, v visit, id, kind string) error {
+func insertEvent(ctx context.Context, tx *sql.Tx, p payload, u *url.URL, v visit, id *string, kind string) error {
 	path := u.Path
 	if path == "" {
 		path = "/"
@@ -290,12 +316,17 @@ func insertEvent(ctx context.Context, tx *sql.Tx, p payload, u *url.URL, v visit
 		typ = 2
 	}
 	q := u.Query()
-	args := []any{id, p.Website, v.Session, v.Visit, typ, clip(path, 500), optional(u.RawQuery, 500), optional(p.Title, 500), optional(p.Hostname, 100), optional(ref, 500), optional(pathRef, 500), optional(queryRef, 500), optional(p.Name, 50), optional(p.Tag, 50), p.LCP, p.INP, p.CLS, p.FCP, p.TTFB}
+	args := []any{*id, p.Website, v.Session, v.Visit, typ, clip(path, 500), optional(u.RawQuery, 500), optional(p.Title, 500), optional(p.Hostname, 100), optional(ref, 500), optional(pathRef, 500), optional(queryRef, 500), optional(p.Name, 50), optional(p.Tag, 50), p.LCP, p.INP, p.CLS, p.FCP, p.TTFB}
 	for _, k := range []string{"utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gclid", "fbclid", "msclkid", "ttclid", "li_fat_id", "twclid"} {
 		args = append(args, optional(q.Get(k), 255))
 	}
-	_, err := tx.ExecContext(ctx, `insert into website_event(event_id,website_id,session_id,visit_id,event_type,url_path,url_query,page_title,hostname,referrer_domain,referrer_path,referrer_query,event_name,tag,lcp,inp,cls,fcp,ttfb,utm_source,utm_medium,utm_campaign,utm_content,utm_term,gclid,fbclid,msclkid,ttclid,li_fat_id,twclid)
- values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30)`, args...)
+	query := `insert into website_event(event_id,website_id,session_id,visit_id,event_type,url_path,url_query,page_title,hostname,referrer_domain,referrer_path,referrer_query,event_name,tag,lcp,inp,cls,fcp,ttfb,utm_source,utm_medium,utm_campaign,utm_content,utm_term,gclid,fbclid,msclkid,ttclid,li_fat_id,twclid)
+ values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30)`
+	if *id == "" {
+		args[0] = nil
+		return tx.QueryRowContext(ctx, query+" returning event_id", args...).Scan(id)
+	}
+	_, err := tx.ExecContext(ctx, query, args...)
 	return err
 }
 

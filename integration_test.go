@@ -148,7 +148,7 @@ func checkBlog(t *testing.T, a *app) {
 		"active": `"visitors":1`, "stats": `"pageviews":1`, "pageviews?compare=prev": `"compare"`,
 		"stats?path=%2Fhello&browser=Chrome": `"visitors":1`, "stats?country=XY": `"visitors":0`,
 		"metrics?type=utmSource": "news", "metrics?type=event": "signup", "metrics?type=referrer": "google.com",
-		"metrics?type=language": "zh", "events": "signup", "sessions": "Chrome", "performance": "2020.5", "realtime": "/hello", "daterange": "startDate",
+		"metrics?type=language": "zh", "events": "signup", "sessions": page["sessionId"], "performance": "2020.5", "realtime": "/hello", "daterange": "startDate",
 	} {
 		if got := call(prefix+route, "", 200); !strings.Contains(got, want) {
 			t.Errorf("%s %s missing %s", route, got, want)

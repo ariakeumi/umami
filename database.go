@@ -20,9 +20,10 @@ var sqliteSchema string
 
 type database struct {
 	*sql.DB
-	sqlite   bool
-	overview bool
-	cache    reportCache
+	sqlite     bool
+	overview   bool
+	integerIDs bool
+	cache      reportCache
 }
 
 func openDatabase(ctx context.Context, dsn, password string) (*database, error) {
@@ -60,7 +61,7 @@ func openDatabase(ctx context.Context, dsn, password string) (*database, error) 
 	}
 	d := &database{DB: db, sqlite: local}
 	if local {
-		if err = db.QueryRowContext(ctx, "select exists(select 1 from sqlite_master where name='lite_revision')").Scan(&d.overview); err != nil {
+		if err = db.QueryRowContext(ctx, "select user_version=2, exists(select 1 from sqlite_master where name='lite_revision') from pragma_user_version").Scan(&d.integerIDs, &d.overview); err != nil {
 			db.Close()
 			return nil, err
 		}
@@ -78,7 +79,7 @@ func initSQLite(ctx context.Context, db *sql.DB, password string) error {
 	if err = tx.QueryRowContext(ctx, "pragma user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version == 1 {
+	if version == 1 || version == 2 {
 		return nil
 	}
 	if err = tx.QueryRowContext(ctx, "select count(*) from sqlite_master where type='table'").Scan(&tables); err != nil {
