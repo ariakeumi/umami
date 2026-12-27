@@ -11,13 +11,13 @@ create table website (
 );
 create index website_owner on website(user_id);
 create table session (
- session_id integer primary key, public_id text not null unique, website_id integer not null references website(site_key),
+ session_id integer primary key, public_id blob not null unique check(typeof(public_id)='blob' and length(public_id)=16), website_id integer not null references website(site_key),
  browser text, os text, device text, screen text, language text, country text,
  region text, city text, distinct_id text,
- created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+ created_at integer not null default (cast(round(unixepoch('subsec')*1000) as integer)) check(typeof(created_at)='integer')
 );
 create index session_site on session(website_id,created_at);
-create table visit (visit_id integer primary key, public_id text not null unique);
+create table visit (visit_id integer primary key, public_id blob not null unique check(typeof(public_id)='blob' and length(public_id)=16));
 create table website_event (
  event_id integer primary key, website_id integer not null references website(site_key),
  session_id integer not null references session, visit_id integer not null references visit, event_type integer not null,
@@ -26,7 +26,7 @@ create table website_event (
  lcp real, inp real, cls real, fcp real, ttfb real,
  utm_source text, utm_medium text, utm_campaign text, utm_content text, utm_term text,
  gclid text, fbclid text, msclkid text, ttclid text, li_fat_id text, twclid text,
- created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+ created_at integer not null default (cast(round(unixepoch('subsec')*1000) as integer)) check(typeof(created_at)='integer')
 );
 create index event_site on website_event(website_id,created_at);
 create index event_session on website_event(session_id);
@@ -40,14 +40,14 @@ create table session_data (
  session_data_id text primary key, website_id integer not null references website(site_key),
  session_id integer not null references session, data_key text not null,
  string_value text, number_value real, date_value text, data_type integer not null,
- distinct_id text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ distinct_id text, created_at integer not null default (cast(round(unixepoch('subsec')*1000) as integer)) check(typeof(created_at)='integer'),
  unique(session_id,data_key)
 );
 create index data_site on session_data(website_id,created_at);
 create table session_link (
  website_id integer not null references website(site_key), session_id integer not null references session on delete cascade,
- distinct_id text not null, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ distinct_id text not null, created_at integer not null default (cast(round(unixepoch('subsec')*1000) as integer)) check(typeof(created_at)='integer'),
  primary key(session_id,distinct_id)
 );
 create index link_site on session_link(website_id,created_at);
-pragma user_version=2;
+pragma user_version=3;

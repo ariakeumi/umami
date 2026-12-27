@@ -89,15 +89,15 @@ go test -race -count=1 -v ./...
 
 默认使用临时 SQLite 文件运行集成测试。配置 LITE_TEST_DATABASE_URL 后还会运行 PostgreSQL 用例。PostgreSQL 测试需要在测试库创建独立 schema 的权限，读取仓库迁移脚本并在测试结束后清理该 schema。不要用生产连接串运行测试。
 
-## SQLite v1 升级到整数关联键
+## SQLite v1 或 v2 升级到 v3
 
-新版可直接运行 v1，启动时不会自动迁移。新建库使用 v2。网站、会话和访问的公开 UUID 保持不变。事件主键改为整数，迁移同步转换事件属性引用，不保留原事件 UUID。直接查询数据库的外部脚本需调整。用户和属性记录自身的 UUID 保留。
+新版可直接运行 v1 和 v2，启动时不会自动迁移。新建库使用 v3。事件、会话、会话属性、会话关联和概览的 created_at 使用 Unix 毫秒整数，session 和 visit 的 public_id 使用 16 字节 BLOB。网站、会话和访问的公开 UUID 保持不变。从 v1 升级时，事件主键改为整数，迁移同步转换事件属性引用，不保留原事件 UUID。直接查询数据库的外部脚本需调整。用户和属性记录自身的 UUID 保留。
 
 正式切换前先备份并停止写入。Docker 用户可保留原有目录挂载，在宿主机仓库根目录运行以下命令，两个路径按实际情况替换。请使用磁盘目录并预留新库及临时文件空间。
 
 ```sh
-python3 migrate_sqlite.py /home/umami/data/lite.db /home/umami/data/lite-v2.db
-chown 65532:65532 /home/umami/data/lite-v2.db
+python3 migrate_sqlite.py /home/umami/data/lite.db /home/umami/data/lite-v3.db
+chown 65532:65532 /home/umami/data/lite-v3.db
 ```
 
-工具只读打开源库，拒绝覆盖目标。如果旧库启用了概览加速，会重建加速表。核对输出后，用包含本次改动的镜像启动，设置 `DATABASE_URL=sqlite:/data/lite-v2.db`，保持原密钥。检查登录、历史报表和新埋点。保留旧库及其 WAL 文件。回退时停服并恢复原连接串和镜像，切换后的新增数据需另行同步。在线试迁移的副本不包含快照之后的写入，不可直接用于切换。
+工具只读打开源库，拒绝覆盖目标。如果旧库启用了概览加速，会重建加速表。核对输出后，用包含本次改动的镜像启动，设置 `DATABASE_URL=sqlite:/data/lite-v3.db`，保持原密钥。检查登录、历史报表和新埋点。保留旧库及其 WAL 文件。回退时停服并恢复原连接串和镜像，切换后的新增数据需另行同步。在线试迁移的副本不包含快照之后的写入，不可直接用于切换。

@@ -22,9 +22,9 @@ func TestOverview(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = d.Exec(`insert into website(website_id,name) values('w','Blog');
- insert into visit(public_id) values('v'); insert into session(public_id,website_id,browser,country) values('s',1,'ios','CN');
+ insert into visit(public_id) values(zeroblob(16)); insert into session(public_id,website_id,browser,country) values(zeroblob(16),1,'ios','CN');
  insert into website_event(event_id,website_id,session_id,visit_id,event_type,created_at,url_path)
- values(1,1,1,1,1,'2025-01-02T00:00:00.000Z','/');` + string(schema))
+ values(1,1,1,1,1,cast(round(unixepoch('2025-01-02T00:00:00.000Z','subsec')*1000) as integer),'/');` + string(schema))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestOverview(t *testing.T) {
 		t.Fatal("missing overview")
 	}
 	p := period{time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "day", "UTC"}
-	for _, stmt := range []string{"select 1", `insert into website_event(event_id,website_id,session_id,visit_id,event_type,created_at,url_path) values(2,1,1,1,1,'2025-01-02T00:00:00.000Z','/2')`, "update session set browser='edge-ios'", "update website_event set event_type=2 where event_id=1", "delete from website_event"} {
+	for _, stmt := range []string{"select 1", `insert into website_event(event_id,website_id,session_id,visit_id,event_type,created_at,url_path) values(2,1,1,1,1,cast(round(unixepoch('2025-01-02T00:00:00.000Z','subsec')*1000) as integer),'/2')`, "update session set browser='edge-ios'", "update website_event set event_type=2 where event_id=1", "delete from website_event"} {
 		if _, err = d.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}

@@ -120,6 +120,9 @@ func (db *database) statement(metric, site string, q url.Values, p period) (stri
 	switch metric {
 	case "stats":
 		body = db.query(stats, sqliteStats)
+		if db.compact {
+			body = compactStats
+		}
 	case "pageviews":
 		body = db.query(pageviews, sqlitePageviews)
 	case "sessions":

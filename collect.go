@@ -86,6 +86,17 @@ func (a *app) cached(token string) visit {
 	}
 	return visit{}
 }
+func (db *database) publicID(id string) any {
+	if !db.compact {
+		return id
+	}
+	u, err := uuid.Parse(id)
+	if err != nil {
+		return nil
+	}
+	return u[:]
+}
+
 func (a *app) token(v visit) string {
 	b, _ := json.Marshal(v)
 	body := base64.RawURLEncoding.EncodeToString(b)
@@ -211,7 +222,7 @@ func (a *app) collect(w http.ResponseWriter, r *http.Request) {
 	old := a.cached(r.Header.Get("X-Umami-Cache"))
 	// Claim a cached anonymous session only once, even for concurrent identities.
 	if p.ID != "" && old.Session == a.derive(base) {
-		result, e := tx.ExecContext(ctx, `update session set distinct_id=$1 where `+sessionCol+`=$2 and website_id=$3 and (distinct_id is null or distinct_id=$1)`, clip(p.ID, 50), old.Session, p.Website)
+		result, e := tx.ExecContext(ctx, `update session set distinct_id=$1 where `+sessionCol+`=$2 and website_id=$3 and (distinct_id is null or distinct_id=$1)`, clip(p.ID, 50), a.db.publicID(old.Session), p.Website)
 		if e != nil {
 			fail(w, e)
 			return
@@ -238,14 +249,14 @@ func (a *app) collect(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err = tx.ExecContext(ctx, `insert into session(`+sessionCol+`,website_id,browser,os,device,screen,language,country,region,city,distinct_id)
  values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict(`+sessionCol+`) do nothing`,
-		sid, p.Website, optional(agent.Name, 20), optional(agent.OS, 20), device, optional(p.Screen, 11), optional(p.Language, 35), optional(country, 2), optional(region, 20), optional(city, 50), optional(p.ID, 50))
+		a.db.publicID(sid), p.Website, optional(agent.Name, 20), optional(agent.OS, 20), device, optional(p.Screen, 11), optional(p.Language, 35), optional(country, 2), optional(region, 20), optional(city, 50), optional(p.ID, 50))
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	stored := v
 	if a.db.integerIDs {
-		if err = tx.QueryRowContext(ctx, "select session_id from session where public_id=$1 and website_id=$2", sid, p.Website).Scan(&stored.Session); err != nil {
+		if err = tx.QueryRowContext(ctx, "select session_id from session where public_id=$1 and website_id=$2", a.db.publicID(sid), p.Website).Scan(&stored.Session); err != nil {
 			fail(w, err)
 			return
 		}
@@ -257,9 +268,9 @@ func (a *app) collect(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		if a.db.integerIDs {
-			_, err = tx.ExecContext(ctx, "insert into visit(public_id) values($1) on conflict do nothing", v.Visit)
+			_, err = tx.ExecContext(ctx, "insert into visit(public_id) values($1) on conflict do nothing", a.db.publicID(v.Visit))
 			if err == nil {
-				err = tx.QueryRowContext(ctx, "select visit_id from visit where public_id=$1", v.Visit).Scan(&stored.Visit)
+				err = tx.QueryRowContext(ctx, "select visit_id from visit where public_id=$1", a.db.publicID(v.Visit)).Scan(&stored.Visit)
 			}
 			if err != nil {
 				fail(w, err)

@@ -7,12 +7,27 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"modernc.org/sqlite"
 )
 
 func init() {
+	// Format only the final API rows, keeping filters and grouping on native keys.
+	sqlite.MustRegisterDeterministicScalarFunction("lite_iso", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		if ms, ok := args[0].(int64); ok {
+			return time.UnixMilli(ms).UTC().Format(sqliteTime), nil
+		}
+		return args[0], nil
+	})
+	sqlite.MustRegisterDeterministicScalarFunction("lite_uuid", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		if b, ok := args[0].([]byte); ok {
+			u, err := uuid.FromBytes(b)
+			return u.String(), err
+		}
+		return args[0], nil
+	})
 	sqlite.MustRegisterDeterministicScalarFunction("initcap", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 		if args[0] == nil {
 			return nil, nil
@@ -31,7 +46,16 @@ var bucketFormats = map[string]string{
 var lastZone atomic.Pointer[time.Location]
 
 func sqliteBucket(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
-	t, err := time.Parse(time.RFC3339Nano, args[0].(string))
+	var t time.Time
+	var err error
+	switch v := args[0].(type) {
+	case int64:
+		t = time.UnixMilli(v)
+	case string:
+		t, err = time.Parse(time.RFC3339Nano, v)
+	default:
+		return nil, fmt.Errorf("invalid bucket timestamp %T", v)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -48,13 +72,16 @@ func sqliteBucket(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value,
 }
 
 const sqliteDateRange = `select json_object(
- 'startDate',(select min(created_at) from website_event where website_id=?1 and created_at >= ?2),
- 'endDate',(select max(created_at) from website_event where website_id=?1 and created_at >= ?2))`
+ 'startDate',(select lite_iso(min(created_at)) from website_event where website_id=?1 and created_at >= ?2),
+ 'endDate',(select lite_iso(max(created_at)) from website_event where website_id=?1 and created_at >= ?2))`
 
-const sqliteStats = `, visits as (
+const sqliteStats = sqliteStatsPrefix + "(round(unixepoch(max(created_at),'subsec')*1000)-round(unixepoch(min(created_at),'subsec')*1000))" + sqliteStatsSuffix
+const compactStats = sqliteStatsPrefix + "(max(created_at)-min(created_at))" + sqliteStatsSuffix
+const sqliteStatsPrefix = `, visits as (
  select session_id,visit_id,count(*) filter(where event_type<>2) as views,
  max(event_type=2) as custom,
- (round(unixepoch(max(created_at),'subsec')*1000)-round(unixepoch(min(created_at),'subsec')*1000)) as ms
+ `
+const sqliteStatsSuffix = ` as ms
  from scoped where event_type<>5 group by session_id,visit_id
  having count(*) filter(where event_type<>2)>0)
  select json_object('pageviews',coalesce(sum(views),0),'visitors',count(distinct session_id),
@@ -68,13 +95,13 @@ const sqlitePageviews = `, points as (
  'pageviews',json_group_array(json_object('x',x,'y',views) order by x),
  'sessions',json_group_array(json_object('x',x,'y',visitors) order by x)) from points`
 
-const sqliteActivity = `select json_group_array(json_object('createdAt',created_at,'urlPath',url_path,
+const sqliteActivity = `select json_group_array(json_object('createdAt',lite_iso(created_at),'urlPath',url_path,
  'eventName',event_name,'referrerDomain',referrer_domain,'browser',browser,'os',os,
  'device',device,'country',country,'city',city))
  from (select * from scoped where event_type<>5 order by created_at desc limit 100)`
 
-const sqliteSessions = `select json_group_array(json_object('id',session_id,'browser',browser,'os',os,
- 'device',device,'country',country,'city',city,'firstAt',firstAt,'lastAt',lastAt,'views',views,'events',events))
+const sqliteSessions = `select json_group_array(json_object('id',lite_uuid(session_id),'browser',browser,'os',os,
+ 'device',device,'country',country,'city',city,'firstAt',lite_iso(firstAt),'lastAt',lite_iso(lastAt),'views',views,'events',events))
  from (select session_id,browser,os,device,country,city,min(created_at) firstAt,max(created_at) lastAt,
  count(*) filter(where event_type<>2) views,count(*) filter(where event_type=2) events
  from scoped where event_type<>5 group by session_id,browser,os,device,country,city

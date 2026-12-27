@@ -52,12 +52,12 @@ func TestSQLiteAnalytics(t *testing.T) {
 	}
 	defer db.Close()
 	_, err = db.Exec(`insert into website(website_id,name) values('a','Blog');
- insert into visit(public_id) values('v'); insert into session(public_id,website_id) values('s',1);
+ insert into visit(public_id) values(zeroblob(16)); insert into session(public_id,website_id) values(zeroblob(16),1);
  insert into website_event(event_id,website_id,session_id,visit_id,event_type,created_at,lcp) values
- ('1',1,1,1,1,'2025-01-01T15:59:58.001Z',null),
- ('2',1,1,1,1,'2025-01-01T16:00:00.000Z',null),
- ('3',1,1,1,5,'2025-01-01T16:00:01.000Z',100),
- ('4',1,1,1,5,'2025-01-01T16:00:02.000Z',200)`)
+ ('1',1,1,1,1,cast(round(unixepoch('2025-01-01T15:59:58.001Z','subsec')*1000) as integer),null),
+ ('2',1,1,1,1,cast(round(unixepoch('2025-01-01T16:00:00.000Z','subsec')*1000) as integer),null),
+ ('3',1,1,1,5,cast(round(unixepoch('2025-01-01T16:00:01.000Z','subsec')*1000) as integer),100),
+ ('4',1,1,1,5,cast(round(unixepoch('2025-01-01T16:00:02.000Z','subsec')*1000) as integer),200)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,9 +99,15 @@ func TestSessionLookupTimeout(t *testing.T) {
 }
 
 func TestSQLiteMigration(t *testing.T) {
+	for _, version := range []string{"v1", "v2"} {
+		t.Run(version, func(t *testing.T) { checkMigration(t, version) })
+	}
+}
+
+func checkMigration(t *testing.T, version string) {
 	dir := t.TempDir()
 	src, dst := filepath.Join(dir, "old.db"), filepath.Join(dir, "new.db")
-	schema, err := os.ReadFile("testdata/sqlite-v1.sql")
+	schema, err := os.ReadFile("testdata/sqlite-" + version + ".sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,8 +144,8 @@ func TestSQLiteMigration(t *testing.T) {
 	var ok bool
 	err = db.QueryRow(`select count(*)=1 from event_data d join website_event e on e.event_id=d.website_event_id
  join session s using(session_id) join visit v using(visit_id) join website w on w.site_key=e.website_id
- where d.data_key='nested.n' and e.event_name='signup' and length(s.public_id)=36 and length(v.public_id)=36 and w.name='Blog'`).Scan(&ok)
-	if err != nil || !ok || !db.integerIDs {
+ where d.data_key='nested.n' and e.event_name='signup' and length(s.public_id)=16 and length(v.public_id)=16 and w.name='Blog'`).Scan(&ok)
+	if err != nil || !ok || !db.integerIDs || !db.compact {
 		t.Fatal(ok, err)
 	}
 }
@@ -153,12 +159,12 @@ func TestSQLiteYearOverview(t *testing.T) {
 	call := clientForTest(t, testApp(t, db).routes())
 	call("/api/auth/login", `{"username":"admin","password":"sample-login"}`, 200)
 	// Enough rows to spill the yearly GROUP BY to disk with the default SQLite cache.
-	_, err = db.Exec(`insert into session(public_id,website_id) values('s',1);
- insert into visit(public_id) values('v');
+	_, err = db.Exec(`insert into session(public_id,website_id) values(zeroblob(16),1);
+ insert into visit(public_id) values(zeroblob(16));
  with recursive dates(n) as (values(0) union all select n+1 from dates where n<364),
  hits(i) as (values(0) union all select i+1 from hits where i<199)
  insert into website_event(website_id,session_id,visit_id,event_type,created_at)
- select 1,1,1,1,strftime('%Y-%m-%dT%H:%M:%fZ','2025-01-01',n||' days',i||' seconds') from dates cross join hits`)
+ select 1,1,1,1,unixepoch('2025-01-01',n||' days',i||' seconds')*1000 from dates cross join hits`)
 	if err != nil {
 		t.Fatal(err)
 	}

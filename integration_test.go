@@ -172,7 +172,7 @@ func checkBlog(t *testing.T, a *app) {
  and exists(select 1 from session_data where data_key='plan' and string_value='free')`).Scan(&ok); e != nil || !ok {
 		t.Fatal("atomic write", e)
 	}
-	if _, err := a.db.ExecContext(ctx, "update website set reset_at=$1", a.db.timestamp(time.Now())); err != nil {
+	if _, err := a.db.ExecContext(ctx, "update website set reset_at=$1", a.db.timestampForResetTest(time.Now())); err != nil {
 		t.Fatal(err)
 	}
 	if got := call(prefix+"stats", "", 200); !strings.Contains(got, `"pageviews":0`) {
@@ -249,4 +249,11 @@ func checkBrowserNormalization(t *testing.T, a *app) {
 			t.Errorf("%q: got %q count %d, err %v", pair, name, count, err)
 		}
 	}
+}
+
+func (db *database) timestampForResetTest(t time.Time) any {
+	if db.sqlite {
+		return t.UTC().Format(sqliteTime)
+	}
+	return t
 }

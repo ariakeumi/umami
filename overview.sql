@@ -1,7 +1,7 @@
 -- Optional SQLite acceleration for unfiltered overview queries.
 -- Run inside one transaction before enabling the new binary.
 create table lite_overview (
- website_id integer not null, created_at text not null, event_id integer not null,
+ website_id integer not null, created_at integer not null, event_id integer not null,
  session_id integer not null, visit_id integer not null, event_type integer not null,
  url_path text, referrer_domain text, browser text, country text,
  primary key(website_id,created_at,event_id)

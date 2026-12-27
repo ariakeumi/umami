@@ -23,6 +23,7 @@ type database struct {
 	sqlite     bool
 	overview   bool
 	integerIDs bool
+	compact    bool
 	cache      reportCache
 }
 
@@ -61,7 +62,7 @@ func openDatabase(ctx context.Context, dsn, password string) (*database, error) 
 	}
 	d := &database{DB: db, sqlite: local}
 	if local {
-		if err = db.QueryRowContext(ctx, "select user_version=2, exists(select 1 from sqlite_master where name='lite_revision') from pragma_user_version").Scan(&d.integerIDs, &d.overview); err != nil {
+		if err = db.QueryRowContext(ctx, "select user_version in (2,3),user_version=3, exists(select 1 from sqlite_master where name='lite_revision') from pragma_user_version").Scan(&d.integerIDs, &d.compact, &d.overview); err != nil {
 			db.Close()
 			return nil, err
 		}
@@ -79,7 +80,7 @@ func initSQLite(ctx context.Context, db *sql.DB, password string) error {
 	if err = tx.QueryRowContext(ctx, "pragma user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version == 1 || version == 2 {
+	if version == 1 || version == 2 || version == 3 {
 		return nil
 	}
 	if err = tx.QueryRowContext(ctx, "select count(*) from sqlite_master where type='table'").Scan(&tables); err != nil {
@@ -107,6 +108,9 @@ func initSQLite(ctx context.Context, db *sql.DB, password string) error {
 const sqliteTime = "2006-01-02T15:04:05.000Z"
 
 func (db *database) timestamp(t time.Time) any {
+	if db.compact {
+		return t.UnixMilli()
+	}
 	if db.sqlite {
 		return t.UTC().Format(sqliteTime)
 	}
